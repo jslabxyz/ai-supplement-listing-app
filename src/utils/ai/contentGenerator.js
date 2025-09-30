@@ -1,24 +1,88 @@
+import OpenAI from 'openai';
 import { convertTextForMarketplace, getMarketplaceTerminology, MARKETPLACES } from '../language/marketplaceLanguage.js';
 import { validateListing } from '../compliance/validator.js';
 
-// Mock AI service - In production, this would connect to OpenAI, Claude, or another AI service
-const mockAIService = async (prompt, marketplace, formData) => {
-  // Simulate API delay
-  await new Promise(resolve => setTimeout(resolve, 1500));
-  
+// Initialize OpenAI client
+const openai = new OpenAI({
+  apiKey: import.meta.env.VITE_OPENAI_API_KEY,
+  dangerouslyAllowBrowser: true // Note: In production, use a backend proxy
+});
+
+// Real AI service using OpenAI
+const aiService = async (formData, marketplace) => {
   const terminology = getMarketplaceTerminology(marketplace);
   const isUK = marketplace === MARKETPLACES.UK;
   
-  // Generate supplement-optimized content based on form data
-  const title = generateSupplementTitle(formData, marketplace, terminology);
-  const bulletPoints = generateBulletPoints(formData, marketplace, terminology);
-  const description = generateDescription(formData, marketplace, terminology);
-  
-  return {
-    title,
-    bulletPoints,
-    description
-  };
+  const systemPrompt = `You are an expert Amazon supplement listing writer specializing in FDA/MHRA compliant content.
+
+IMPORTANT COMPLIANCE RULES:
+- NEVER use disease claims: "cure", "treat", "diagnose", "prevent disease", "heal"
+- NEVER claim FDA approval: "FDA approved", "FDA endorsed"
+- NEVER use exaggerated claims: "miracle", "guaranteed", "100% effective", "instant"
+- NEVER mention specific diseases: cancer, diabetes, COVID, etc.
+- ALWAYS use structure/function language: "supports", "may help maintain", "formulated to support"
+- Follow ${isUK ? 'MHRA' : 'FDA'} supplement marketing guidelines
+- Use ${isUK ? 'British' : 'American'} English spelling
+
+Amazon Format Requirements:
+- Title: Max 200 characters, include brand, product name, key ingredient, count, form
+- Bullet Points: Exactly 5 bullets, max 250 characters each
+- Description: Max 2000 characters, include benefits, ingredients, quality assurance
+
+Your response must be valid JSON with this structure:
+{
+  "title": "string",
+  "bulletPoints": ["string", "string", "string", "string", "string"],
+  "description": "string"
+}`;
+
+  const userPrompt = `Generate an Amazon supplement listing for ${marketplace === MARKETPLACES.US ? 'Amazon.com (US)' : 'Amazon.co.uk (UK)'}:
+
+Product Details:
+- Brand: ${formData.brand}
+- Product Name: ${formData.productName}
+- Category: ${formData.category}
+- Form: ${formData.supplementForm}
+- Key Ingredients: ${formData.keyIngredients || 'N/A'}
+- Serving Size: ${formData.servingSize || 'N/A'}
+- Servings Per Container: ${formData.servingsPerContainer || 'N/A'}
+- Primary Benefits: ${formData.primaryBenefits || 'N/A'}
+- Target Audience: ${formData.targetAudience || 'General wellness'}
+- Certifications: ${formData.certifications || 'None'}
+- Ingredients List: ${formData.ingredientsList || 'N/A'}
+
+Generate compliant, optimized content that follows all compliance rules and Amazon format requirements.`;
+
+  try {
+    const completion = await openai.chat.completions.create({
+      model: "gpt-4o-mini",
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ],
+      temperature: 0.7,
+      response_format: { type: "json_object" }
+    });
+    
+    const content = JSON.parse(completion.choices[0].message.content);
+    
+    // Convert content to marketplace-specific language
+    return {
+      title: convertTextForMarketplace(content.title, marketplace).substring(0, 200),
+      bulletPoints: content.bulletPoints.map(bullet => 
+        convertTextForMarketplace(bullet, marketplace).substring(0, 250)
+      ),
+      description: convertTextForMarketplace(content.description, marketplace).substring(0, 2000)
+    };
+  } catch (error) {
+    console.error('OpenAI API error:', error);
+    // Fallback to rule-based generation
+    return {
+      title: generateSupplementTitle(formData, marketplace, terminology),
+      bulletPoints: generateBulletPoints(formData, marketplace, terminology),
+      description: generateDescription(formData, marketplace, terminology)
+    };
+  }
 };
 
 // Generate compliant supplement title
@@ -213,8 +277,8 @@ const generateDescription = (formData, marketplace, terminology) => {
 // Main content generation function
 export const generateSupplementContent = async (formData, marketplace = 'US') => {
   try {
-    // Generate content using mock AI service
-    const content = await mockAIService('Generate supplement listing', marketplace, formData);
+    // Generate content using OpenAI AI service
+    const content = await aiService(formData, marketplace);
     
     // Validate generated content for compliance
     const validation = validateListing({
@@ -230,7 +294,8 @@ export const generateSupplementContent = async (formData, marketplace = 'US') =>
       metadata: {
         marketplace,
         generatedAt: new Date().toISOString(),
-        compliance: validation.overall
+        compliance: validation.overall,
+        aiGenerated: true
       }
     };
     

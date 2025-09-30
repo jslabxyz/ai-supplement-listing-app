@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import styled from 'styled-components';
 import MarketplaceSelector from './components/ui/MarketplaceSelector';
+import URLInput from './components/forms/URLInput';
 import SupplementForm from './components/forms/SupplementForm';
 import ImageUploader from './components/ui/ImageUploader';
 import { generateSupplementContent } from './utils/ai/contentGenerator';
@@ -169,6 +170,14 @@ function App() {
   const [images, setImages] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [formData, setFormData] = useState(null);
+  const [scrapedData, setScrapedData] = useState(null);
+
+  const handleURLDataExtracted = (data) => {
+    console.log('📥 Received scraped data in App:', data);
+    setScrapedData(data);
+    // Reset generated content when new data is scraped
+    setGeneratedContent(null);
+  };
 
   const handleFormSubmit = async (data) => {
     setIsGenerating(true);
@@ -235,9 +244,15 @@ function App() {
           onMarketplaceChange={setMarketplace}
         />
 
+        <URLInput 
+          onDataExtracted={handleURLDataExtracted}
+          disabled={isGenerating}
+        />
+
         <SupplementForm 
           onFormSubmit={handleFormSubmit}
           marketplace={marketplace}
+          initialData={scrapedData}
         />
 
         {isGenerating && (

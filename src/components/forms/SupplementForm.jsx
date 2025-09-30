@@ -149,7 +149,7 @@ const GenerateButton = styled.button`
   }
 `;
 
-const SupplementForm = ({ onFormSubmit, marketplace = 'US' }) => {
+const SupplementForm = ({ onFormSubmit, marketplace = 'US', initialData = null }) => {
   const [formData, setFormData] = useState({
     productName: '',
     brand: '',
@@ -163,6 +163,21 @@ const SupplementForm = ({ onFormSubmit, marketplace = 'US' }) => {
     certifications: '',
     category: 'vitamins'
   });
+
+  // Update form data when initialData changes (from URL scraping)
+  useEffect(() => {
+    if (initialData) {
+      console.log('📝 Form receiving initial data:', initialData);
+      setFormData(prev => {
+        const newData = {
+          ...prev,
+          ...initialData
+        };
+        console.log('📝 Form data updated to:', newData);
+        return newData;
+      });
+    }
+  }, [initialData]);
 
   const [validations, setValidations] = useState({});
 
